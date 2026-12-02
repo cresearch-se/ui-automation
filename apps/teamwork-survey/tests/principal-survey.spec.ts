@@ -660,27 +660,59 @@ test.describe('Principal Teamwork Survey — extra checks', () => {
   });
 
   // --- long text ---------------------------------------------------------------------------------------------
-  test('a long answer (about 3000 characters) in each question is counted, saved and shown in full', async ({ reviews, tag }) => {
+  // Each answer editor stops accepting text at 2000 characters (spaces are not counted), found by the first run.
+  const ANSWER_LIMIT = 2000;
+
+  /** The start of `${tag} ${filler…}` up to and including its `count`-th non-space character. */
+  function textWithChars(tag: string, filler: string, count: number): string {
+    const source = `${tag} ${filler.repeat(Math.ceil((count * 2) / filler.length))}`;
+    let seen = 0;
+    for (let i = 0; i < source.length; i++) {
+      if (!/\s/.test(source[i]) && ++seen === count) return source.slice(0, i + 1);
+    }
+    throw new Error('filler too short');
+  }
+
+  test(`an answer of exactly ${ANSWER_LIMIT} characters in each question is counted, saved and shown in full`, async ({ reviews, tag }) => {
     const [who] = await reviews.randomPrincipals(1);
-    const long = `${tag} ${'teamwork builds trust and results '.repeat(90)}`.trim();
-    const longImprove = `${tag} ${'communicate early and share credit '.repeat(90)}`.trim();
-    const nonSpaceChars = (text: string) => text.replace(/\s/g, '').length; // the counter does not count spaces
+    const first = textWithChars(tag, 'teamwork builds trust and results ', ANSWER_LIMIT);
+    const second = textWithChars(tag, 'communicate early and share credit ', ANSWER_LIMIT);
 
     await fillTop(reviews, who, '9');
     // Typed, not pasted: an inserted block of text never reached the editor (its counter stayed at 0).
-    await reviews.setComments(long);
-    await reviews.setImprove(longImprove);
-    await expect(reviews.statusBars.nth(0)).toContainText(new RegExp(`chars:\\s*${nonSpaceChars(long)}(?!\\d)`, 'i'));
-    await expect(reviews.statusBars.nth(1)).toContainText(new RegExp(`chars:\\s*${nonSpaceChars(longImprove)}(?!\\d)`, 'i'));
+    await reviews.setComments(first);
+    await reviews.setImprove(second);
+    await expect(reviews.statusBars.nth(0)).toContainText(new RegExp(`chars:\\s*${ANSWER_LIMIT}(?!\\d)`, 'i'));
+    await expect(reviews.statusBars.nth(1)).toContainText(new RegExp(`chars:\\s*${ANSWER_LIMIT}(?!\\d)`, 'i'));
 
     await reviews.submit();
     await expect(reviews.toast(MESSAGES.submitted)).toBeVisible();
 
     const row = reviews.rowWithText(tag);
     await expect(row).toHaveCount(1);
-    await expect(reviews.cell(row, PRINCIPAL_COLUMN.demonstrated)).toHaveText(long);
-    await expect(reviews.cell(row, PRINCIPAL_COLUMN.improve)).toHaveText(longImprove);
+    await expect(reviews.cell(row, PRINCIPAL_COLUMN.demonstrated)).toHaveText(first);
+    await expect(reviews.cell(row, PRINCIPAL_COLUMN.improve)).toHaveText(second);
     await reviews.expectRatingCell(row, '9');
+  });
+
+  test(`typing past ${ANSWER_LIMIT} characters is cut off at ${ANSWER_LIMIT}; only that part is saved`, async ({ reviews, tag }) => {
+    const [who] = await reviews.randomPrincipals(1);
+    const filler = 'teamwork builds trust and results ';
+    const tooLong = textWithChars(tag, filler, ANSWER_LIMIT + 100);
+    const kept = textWithChars(tag, filler, ANSWER_LIMIT); // what the editor should have kept
+
+    await fillTop(reviews, who, '4');
+    await reviews.setComments(tooLong);
+    await reviews.setImprove(stamped(tag, STAGE.created));
+    await expect(reviews.statusBars.nth(0)).toContainText(new RegExp(`chars:\\s*${ANSWER_LIMIT}(?!\\d)`, 'i'));
+    await expect(reviews.demonstratedEditor).toHaveText(kept);
+
+    await reviews.submit();
+    await expect(reviews.toast(MESSAGES.submitted)).toBeVisible();
+
+    const row = reviews.rowWithText(tag);
+    await expect(row).toHaveCount(1);
+    await expect(reviews.cell(row, PRINCIPAL_COLUMN.demonstrated)).toHaveText(kept);
   });
 
   // --- isolation from the other tabs -------------------------------------------------------------------------
