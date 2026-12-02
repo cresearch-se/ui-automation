@@ -14,7 +14,6 @@
 //   2b. Extra checks      — persistence, blank/odd/long answers, isolation from other tabs, direct link
 //   3. Full cycle for 5 random principals — submit → edit (icon) → edit (duplicate) → delete
 
-import { type Locator } from '@playwright/test';
 import { test, expect } from '../fixtures/principalSurvey.fixture';
 import { PRINCIPAL_COLUMN, type PrincipalSurveyPage } from '../pages/PrincipalSurveyPage';
 import { type Person } from '../pages/ReviewTabPage';
@@ -571,7 +570,7 @@ test.describe('Principal Teamwork Survey — flows that change data', () => {
 // 2b. EXTRA CHECKS (persistence, odd input, isolation from other tabs, direct link)
 // ===================================================================================================
 test.describe('Principal Teamwork Survey — extra checks', () => {
-  test.describe.configure({ timeout: 120_000 });
+  test.describe.configure({ timeout: 180_000 }); // the long-answer test types about 5,000 characters
 
   /** The two other tabs that share this layout (form + My Submissions table); the third tab is not covered yet. */
   const OTHER_REVIEW_TABS = TAB_NAMES.filter((name) => name === 'Office Head Reviews' || name === 'Practice Head Reviews');
@@ -581,13 +580,6 @@ test.describe('Principal Teamwork Survey — extra checks', () => {
     await reviews.selectReviewPeriod();
     await reviews.selectPerson(who);
     await reviews.selectRating(rating);
-  }
-
-  /** Paste text into an editor in one go (typing thousands of characters key by key is slow). */
-  async function pasteInto(reviews: PrincipalSurveyPage, editor: Locator, text: string) {
-    await editor.click();
-    await reviews.page.keyboard.insertText(text);
-    await reviews.page.keyboard.press('Tab');
   }
 
   // --- persistence ---------------------------------------------------------------------------------------
@@ -675,8 +667,9 @@ test.describe('Principal Teamwork Survey — extra checks', () => {
     const nonSpaceChars = (text: string) => text.replace(/\s/g, '').length; // the counter does not count spaces
 
     await fillTop(reviews, who, '9');
-    await pasteInto(reviews, reviews.demonstratedEditor, long);
-    await pasteInto(reviews, reviews.improveEditor, longImprove);
+    // Typed, not pasted: an inserted block of text never reached the editor (its counter stayed at 0).
+    await reviews.setComments(long);
+    await reviews.setImprove(longImprove);
     await expect(reviews.statusBars.nth(0)).toContainText(new RegExp(`chars:\\s*${nonSpaceChars(long)}(?!\\d)`, 'i'));
     await expect(reviews.statusBars.nth(1)).toContainText(new RegExp(`chars:\\s*${nonSpaceChars(longImprove)}(?!\\d)`, 'i'));
 
