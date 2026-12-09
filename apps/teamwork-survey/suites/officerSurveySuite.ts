@@ -137,8 +137,8 @@ export function defineOfficerSurveyTests(view: SurveyView) {
 
     test('the blue notice shows the exact expected wording and its link opens the guidance in a new tab', async ({ reviews }) => {
       await expect(reviews.banner).toHaveCount(1);
-      await expect(reviews.banner).toBeVisible();
-      expect(normalize((await reviews.banner.textContent()) ?? '')).toBe(bannerText());
+      // The notice text arrives a moment after the box is drawn (the first run read it empty), so let the assertion retry.
+      await expect(reviews.banner).toHaveText(bannerText()); // exact wording, whitespace-normalised
 
       const link = reviews.banner.getByRole('link');
       await expect(link).toHaveCount(1);
