@@ -90,7 +90,7 @@ function watchNetwork(page: Page) {
 const dropdownOptions = (page: Page) => page.locator('.ant-select-dropdown:not(.ant-select-dropdown-hidden) .ant-select-item-option');
 
 /** Every option of an antd Select (virtual list: scroll and collect), then close it by clicking away. */
-async function readSelect(page: Page, select: Locator): Promise<string[]> {
+async function readSelect(page: Page, select: Locator, maxPages = 60): Promise<string[]> {
   await select.click();
   await expect(dropdownOptions(page).first()).toBeVisible();
   const holder = page.locator('.ant-select-dropdown:not(.ant-select-dropdown-hidden) .rc-virtual-list-holder');
@@ -101,7 +101,7 @@ async function readSelect(page: Page, select: Locator): Promise<string[]> {
     });
   }
   const collected: string[] = [];
-  for (let i = 0; i < 60; i++) {
+  for (let i = 0; i < maxPages; i++) {
     for (const text of (await dropdownOptions(page).allInnerTexts()).map(clean)) if (!collected.includes(text)) collected.push(text);
     if (!(await holder.count())) break;
     const moved = await holder.evaluate(async (el) => {
@@ -117,8 +117,40 @@ async function readSelect(page: Page, select: Locator): Promise<string[]> {
   return collected;
 }
 
+/** Open an antd Select and click the option with exactly this text, scrolling the virtual list. False if it is not there. */
+async function chooseFromSelect(page: Page, select: Locator, text: string, maxPages = 60): Promise<boolean> {
+  await select.click();
+  await expect(dropdownOptions(page).first()).toBeVisible();
+  const holder = page.locator('.ant-select-dropdown:not(.ant-select-dropdown-hidden) .rc-virtual-list-holder');
+  if (await holder.count()) {
+    await holder.evaluate(async (el) => {
+      el.scrollTop = 0;
+      await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    });
+  }
+  for (let i = 0; i < maxPages; i++) {
+    const index = (await dropdownOptions(page).allInnerTexts()).map(clean).indexOf(clean(text));
+    if (index >= 0) {
+      await dropdownOptions(page).nth(index).click();
+      await expect(dropdownOptions(page)).toHaveCount(0);
+      return true;
+    }
+    if (!(await holder.count())) break;
+    const moved = await holder.evaluate(async (el) => {
+      const before = el.scrollTop;
+      el.scrollTop += el.clientHeight - 10;
+      await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+      return el.scrollTop > before;
+    });
+    if (!moved) break;
+  }
+  await page.mouse.click(2, 2);
+  return false;
+}
+
 test('DUMP impersonation + Officer Teamwork Survey page (read-only)', async ({ page, browser }, testInfo) => {
-  test.setTimeout(420_000);
+  test.setTimeout(600_000);
+  page.setDefaultTimeout(20_000); // a stuck click fails its own step in 20s instead of eating the whole test
   const use = testInfo.project.use as { baseURL?: string; httpCredentials?: { username: string; password: string } };
   const tabs = page.locator('#navTabs a.nav-link');
   const impersonationHeading = page.getByText('Impersonation', { exact: true }).first();
@@ -150,8 +182,14 @@ test('DUMP impersonation + Officer Teamwork Survey page (read-only)', async ({ p
       console.log(`[menu] url after clicking Impersonate: ${page.url()}`);
     });
 
-    await step('2. the Impersonate page through the direct link /impersonatelink', async () => {
+    await step('2a. what /impersonatelink shows (the address you remembered; it did not show the form last time)', async () => {
       await page.goto('impersonatelink');
+      await page.waitForLoadState('networkidle', { timeout: 15_000 }).catch(() => {});
+      console.log(`[link] url=${page.url()} | text: ${cut(clean(await page.locator('body').innerText()), 300)}`);
+    });
+
+    await step('2b. the Impersonate page by its own address /impersonate (what the menu opens)', async () => {
+      await page.goto('impersonate');
       await expect(impersonationHeading).toBeVisible();
       console.log(`[page] url=${page.url()}`);
       console.log(`[page] text: ${cut(clean(await page.locator('body').innerText()), 600)}`);
@@ -165,32 +203,26 @@ test('DUMP impersonation + Officer Teamwork Survey page (read-only)', async ({ p
       for (const button of await page.getByRole('button').all()) {
         console.log(`[button] "${clean(await button.innerText())}" disabled=${await button.isDisabled()}`);
       }
-      const html = await page.locator('input:visible').first().evaluate((el) => (el.closest('form') ?? el.parentElement?.parentElement?.parentElement)?.outerHTML ?? '');
+      const html = await page.locator('.ant-select').first().evaluate((el) => (el.closest('form') ?? el.parentElement?.parentElement?.parentElement)?.outerHTML ?? '');
       console.log(`[html] ${cut(html, 3000)}`);
     });
 
-    await step('3. typing a few letters: are there suggestions?', async () => {
-      const input = page.locator('input:visible').first();
-      await input.click();
-      await page.keyboard.type('Marc', { delay: 60 });
-      await page.waitForTimeout(1200);
-      for (const css of ['.ant-select-dropdown .ant-select-item-option', '[role="option"]', '.dropdown-menu .dropdown-item', '.ant-select-dropdown li', 'datalist option', '.ant-auto-complete']) {
-        const count = await page.locator(css).count();
-        if (count) console.log(`[typing] ${css}: ${count} → ${cut((await page.locator(css).allInnerTexts()).map(clean).join(' | '), 400)}`);
-      }
-      console.log(`[typing] input value now: "${await input.inputValue()}"`);
+    await step('3. the name dropdown: how many names, what do they look like, is Marcus, David there?', async () => {
+      await page.goto('impersonate');
+      await expect(impersonationHeading).toBeVisible();
+      const select = page.locator('.ant-select').first(); // the visible box, not its hidden search input
+      const searchable = await select.locator('input').first().evaluate((el: HTMLInputElement) => !el.readOnly);
+      const options = await readSelect(page, select, 800);
+      console.log(`[names] searchable=${searchable} | ${options.length} options | first 12: ${options.slice(0, 12).join(' | ')}`);
+      console.log(`[names] contains "${NAME}": ${options.includes(NAME)} | similar: ${options.filter((o) => /marcus/i.test(o)).join(' | ')}`);
     });
 
-    await step('4. type the full name, click Impersonate, watch the calls and storage', async () => {
-      const input = page.locator('input:visible').first();
-      await input.fill(NAME);
-      await page.waitForTimeout(800);
-      const suggestion = page.locator('[role="option"]:visible, .ant-select-item-option:visible, .dropdown-item:visible').filter({ hasText: NAME }).first();
-      if (await suggestion.count()) {
-        console.log('[typing] a suggestion matches the full name: clicking it');
-        await suggestion.click();
-      }
-      console.log(`[typing] input value: "${await input.inputValue()}"`);
+    await step('4. choose the name, click Impersonate, watch the calls and storage', async () => {
+      await page.goto('impersonate');
+      await expect(impersonationHeading).toBeVisible();
+      const select = page.locator('.ant-select').first();
+      const picked = await chooseFromSelect(page, select, NAME, 800);
+      console.log(`[names] picked "${NAME}": ${picked} | box now shows "${clean(await select.locator('.ant-select-selection-item').innerText().catch(() => '(nothing)'))}"`);
       await storageInfo(page, 'before Impersonate click');
       const stopWatching = watchNetwork(page);
       await page.getByRole('button', { name: 'Impersonate', exact: true }).click();
@@ -343,7 +375,7 @@ test('DUMP impersonation + Officer Teamwork Survey page (read-only)', async ({ p
     });
   } finally {
     await step('99. STOP impersonating (always runs)', async () => {
-      await page.goto('impersonatelink');
+      await page.goto('impersonate');
       await expect(impersonationHeading).toBeVisible();
       const stop = page.getByRole('button', { name: 'Stop Impersonate' });
       if (await stop.isVisible()) {
