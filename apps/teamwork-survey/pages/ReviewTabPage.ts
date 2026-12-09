@@ -44,6 +44,11 @@ export interface ReviewTabConfig {
   duplicateText?: string;
   /** The review period every flow uses by default; defaults to Jan 01 – Dec 31 of the current year. */
   currentPeriod?: () => string;
+  /**
+   * Position of the "My Submissions" table among the page's `.ant-table`s. Leave unset when the page has one table
+   * (tabs 1, 2, 4); the Officer Teamwork Survey also has the officers list on the right, which comes first (so 1).
+   */
+  tableIndex?: number;
 }
 
 const EDIT_ICON = 'svg[data-icon="pen-to-square"]';
@@ -103,7 +108,7 @@ export class ReviewTabPage {
     this.yesButton = page.getByRole('button', { name: 'Yes', exact: true });
     this.noButton = page.getByRole('button', { name: 'No', exact: true });
 
-    this.table = page.locator('.ant-table');
+    this.table = config.tableIndex === undefined ? page.locator('.ant-table') : page.locator('.ant-table').nth(config.tableIndex);
     this.rows = this.table.locator('tbody tr.ant-table-row');
     this.actionableRows = this.rows.filter({ has: page.locator(`button:has(${DELETE_ICON})`) });
     this.emptyPlaceholder = this.table.locator('tr.ant-table-placeholder');

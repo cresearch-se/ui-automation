@@ -391,6 +391,47 @@ logged in); the app opens on the first tab, so tests land there first. Same shel
 - Shared page-object changes made for this tab: `Person` (office optional), `currentPeriod` hook, `fillForm` overridable,
   save/delete wait for ANY toast (and log its text) so a new tab's wording never costs a 30s wait.
 
+## Officer Teamwork Survey ✅ (live dumps 2026-12-09; reached by impersonation; two views)
+Route `/reviews/officerteamworksurvey` (tab found by NAME). Same functionality in two views with different wording/period:
+**officer view** = impersonating `Marcus, David` (period `January 01, <year> - December 31, <year>`); **principal view** =
+impersonating `Bai, Sally` (period `July 01, <year> - June 30, <year+1>`). The user's own login shows the principal wording but has no
+officers on the list, hence the impersonation.
+- **Impersonation:** `/reviews/impersonate` (NOT `/impersonatelink`): type-ahead (min 3 chars) → pick the name → Impersonate →
+  Back To Application. It lives ONLY in the open page: a full page load, reload or new context drops it (nothing in cookies;
+  `POST api/Impersonate` with the login id). So everything after it is clicking; `OfficerSurveyPage.goto()` re-impersonates.
+  Opening the Impersonate page through the hamburger menu left the type-ahead without suggestions: open it by address.
+  Clicking the page corner (2, 2) opens the hamburger menu; click on the banner instead.
+- **Banner** (exact, straight apostrophe): `To assist you in completing the Teamwork Survey, below (on the right side) are the Officers
+  with whom you have joint Teamwork Database entries for 2026. ...` (the year is the current one); link `list of behaviors that
+  reflect teamwork.` opens the SharePoint Teamwork Survey Guidance PDF in a new tab.
+- **Form** (labels end in " :" except the two answer questions): Review Period (preselected, single option), Officer Name
+  (searchable; 72 options in the dump; `Last, First`), five REQUIRED rating dropdowns (`label[for=question1..5]`), three optional
+  Jodit editors (`question6..8`), Anonymous Feedback checkbox (default ticked). Rating options in order:
+  `-----Select-----, 1 - Strongly Disagree, 2 - Somewhat Disagree, 3 - Somewhat Agree, 4 - Agree, 5 - Strongly Agree, N/A`.
+  | # | officer view | principal view |
+  |---|---|---|
+  | 3 | I am comfortable handing off cases to this person, assuming a fit with their expertise | This person creates meaningful development opportunities |
+  | 5 | This person makes time to help others develop | This person is an effective mentor and makes time to help others develop |
+  | e1 | What behaviors does this individual routinely demonstrate that contribute positively to their effectiveness as a Cornerstone Officer? | What behaviors does this individual demonstrate that contribute to team success? |
+  | e2 | What behaviors or activities might this person engage in to enhance their effectiveness as a Cornerstone Officer? | What behaviors or activities might this individual improve to be more effective? |
+  Questions 1, 2, 4 and "Other comments regarding contributions and effectiveness :" are the same in both.
+- **Validation** (empty Submit): `Officer Name is required.` then `Required.` once per unanswered rating (the period is preselected).
+- **Officers list (right)**: antd table, 3 columns Officer Name (sort + filter) / Matters (filter = text search, buttons Search/Reset) /
+  Action (green `plus` icon, or the `pen-to-square` icon once a survey exists). 26 rows for Marcus. The "+" selects that officer in the
+  Officer Name dropdown (stays enabled). The page has TWO `.ant-table`s: list = 0, My Submissions = 1.
+- **My Submissions** columns: Officer Name, Review Period, Best Interests of the Firm, Excited to collaborate again, Comfortable handing
+  off cases (principal view: Meaningful development opportunities), Communicates and collaborates effectively, Helps others develop
+  (principal view: Effective Mentor), Anonymous Feedback (Yes/No), Date Submitted, Action. Sort on the first nine, filters on the first
+  eight (Date Submitted: sort only); the answers are NOT shown. Filter options list only values that have rows (Anonymous: No / Yes).
+  Row actions: `eye` (read-only pop-up with every question + rating and the answers), `pen-to-square` (edit), `trash-can` (delete).
+- **Edit view** (pencil): Review Period + Officer Name disabled; ratings, answers and Anonymous editable; Submit + Cancel.
+- **Duplicate prompt:** picking an already-surveyed officer shows `A review already exists for the selected office head and period. Do you
+  want to edit this review?` with Yes / No. **Delete popover:** `Delete Survey for the officer: <Last, First>`, `Do you want to proceed
+  to delete the survey ?`, Cancel / OK. Page size `30 / page`.
+- Marcus, David already has a manual survey for `Barnes, Ronnie` (ratings 1,1,2,2,2): never touched by the tests.
+- ❓ Toast wording on this tab is unverified (tests match /successfully submitted/ and /successfully deleted/ until a run prints it).
+- ❓ Principal-view details (period text, table headers) come from the user's own login dump and a screenshot; the first run confirms.
+
 ## Tab 3 — Officer Teamwork Survey
 Layout is different from tab 1. ❓ Awaiting screenshot.
 
