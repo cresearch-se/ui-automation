@@ -165,14 +165,28 @@ test('DUMP impersonation + Officer Teamwork Survey page (read-only)', async ({ p
   const impersonationHeading = page.getByText('Impersonation', { exact: true }).first();
   const submit = page.getByRole('button', { name: 'Submit', exact: true });
 
-  /** The way a user gets there: open the app, click the tab by name. */
-  async function openOfficerTab() {
+  /**
+   * Impersonation lives in the page only: the first run showed that a full page load (page.goto / reload) drops it and
+   * nothing is kept on the server or in cookies. So: open the app, impersonate by clicking, and reach the Officer tab by
+   * clicking its link by name (no page.goto after impersonating).
+   */
+  async function impersonateAndOpenOfficerTab() {
     await page.goto('officeheadreview');
     await expect(tabs.first()).toBeVisible({ timeout: 90_000 });
+    await page.locator('button.navbar-toggler').click();
+    await page.getByRole('link', { name: 'Impersonate', exact: true }).click();
+    await expect(impersonationHeading).toBeVisible();
+    await page.locator('.ant-select').first().click();
+    await page.keyboard.type(NAME, { delay: 30 });
+    await dropdownOptions(page).filter({ hasText: NAME }).first().click();
+    await page.getByRole('button', { name: 'Impersonate', exact: true }).click();
+    await page.getByRole('button', { name: 'Back To Application' }).click();
+    await expect(tabs.first()).toBeVisible({ timeout: 60_000 });
     await tabs.filter({ hasText: 'Officer Teamwork Survey' }).click();
     await expect(page).toHaveURL(/officerteamworksurvey$/);
     await expect(submit).toBeVisible({ timeout: 90_000 });
     await page.waitForLoadState('networkidle', { timeout: 15_000 }).catch(() => {});
+    await headerInfo(page, 'officer tab, impersonating');
   }
 
   try {
@@ -265,7 +279,7 @@ test('DUMP impersonation + Officer Teamwork Survey page (read-only)', async ({ p
     });
 
     await step('6. Officer Teamwork Survey: banner and form structure', async () => {
-      await openOfficerTab();
+      await impersonateAndOpenOfficerTab();
       await headerInfo(page, 'officer tab');
       const alerts = page.locator('.ant-alert');
       console.log(`[banner] .ant-alert count=${await alerts.count()}`);
@@ -294,7 +308,7 @@ test('DUMP impersonation + Officer Teamwork Survey page (read-only)', async ({ p
     });
 
     await step('7. every dropdown in the form: all options in the order shown', async () => {
-      await openOfficerTab();
+      await impersonateAndOpenOfficerTab();
       const items = page.locator('form.ant-form .ant-form-item').filter({ has: page.locator('.ant-select') });
       for (let i = 0; i < (await items.count()); i++) {
         const item = items.nth(i);
@@ -309,7 +323,7 @@ test('DUMP impersonation + Officer Teamwork Survey page (read-only)', async ({ p
     });
 
     await step('8. the tables: headers, sort arrows, filter funnels, rows, row icons', async () => {
-      await openOfficerTab();
+      await impersonateAndOpenOfficerTab();
       const tables = page.locator('.ant-table');
       console.log(`[tables] .ant-table count=${await tables.count()}, <table> count=${await page.locator('table').count()}`);
       for (let t = 0; t < (await tables.count()); t++) {
@@ -334,7 +348,7 @@ test('DUMP impersonation + Officer Teamwork Survey page (read-only)', async ({ p
     });
 
     await step('9. column filters: what each funnel offers', async () => {
-      await openOfficerTab();
+      await impersonateAndOpenOfficerTab();
       const tables = page.locator('.ant-table');
       for (let t = 0; t < (await tables.count()); t++) {
         const triggers = tables.nth(t).locator('thead th .ant-table-filter-trigger');
@@ -354,12 +368,12 @@ test('DUMP impersonation + Officer Teamwork Survey page (read-only)', async ({ p
     });
 
     await step('10. empty Submit (client-side validation only) and the green "+" on the right-hand list', async () => {
-      await openOfficerTab();
+      await impersonateAndOpenOfficerTab();
       await submit.click();
       await page.waitForTimeout(800);
       console.log(`[validation] ${(await page.locator('form.ant-form .ant-form-item-explain-error').allInnerTexts()).map(clean).join(' | ') || '(no messages)'}`);
 
-      await openOfficerTab(); // fresh form again
+      await impersonateAndOpenOfficerTab(); // fresh form again
       const list = page.locator('.ant-table').filter({ hasText: 'Matters' }).first();
       const first = list.locator('tbody tr.ant-table-row').first();
       const who = clean(await first.locator('td').first().innerText());
@@ -372,7 +386,7 @@ test('DUMP impersonation + Officer Teamwork Survey page (read-only)', async ({ p
     });
 
     await step('11. does the impersonation survive a reload, a copy of the saved state, a brand-new session?', async () => {
-      await openOfficerTab();
+      await impersonateAndOpenOfficerTab();
       await page.reload();
       await expect(submit).toBeVisible({ timeout: 90_000 });
       await headerInfo(page, 'after reload');
@@ -391,6 +405,65 @@ test('DUMP impersonation + Officer Teamwork Survey page (read-only)', async ({ p
           await context.close();
         }
       }
+    });
+    await step('12. a survey Marcus already has: eye / pencil / trash icons, "already exists" prompt (nothing is saved or deleted)', async () => {
+      await impersonateAndOpenOfficerTab();
+      const form = page.locator('form.ant-form');
+      const mine = page.locator('.ant-table').nth(1); // My Submissions
+      const first = mine.locator('tbody tr.ant-table-row').first();
+      if (!(await first.count())) {
+        console.log('(no submissions to look at: add one by hand for this person and run again)');
+        return;
+      }
+      const officer = clean(await first.locator('td').first().innerText());
+      console.log(`[row] ${cut(clean(await first.innerText()), 400)}`);
+      const buttons = first.locator('button');
+      for (let i = 0; i < (await buttons.count()); i++) {
+        const icon = await buttons.nth(i).locator('svg').first().getAttribute('data-icon').catch(() => null);
+        console.log(`[row button ${i + 1}] data-icon=${icon}`);
+      }
+      const formState = async (label: string) => {
+        const selects = await form.locator('.ant-select').evaluateAll((els) =>
+          els.map((e) => ({ shows: (e.querySelector('.ant-select-selection-item')?.textContent ?? '').trim(), disabled: e.classList.contains('ant-select-disabled') })),
+        );
+        const editors = (await form.locator('.jodit-wysiwyg').allInnerTexts()).map((t) => cut(clean(t), 60));
+        const anonymous = await form.locator('.ant-checkbox-input').first().isChecked();
+        const names = (await form.getByRole('button').allInnerTexts()).map(clean).filter(Boolean);
+        console.log(`[form ${label}] selects=${JSON.stringify(selects)} | editors=${JSON.stringify(editors)} | anonymous checked=${anonymous} | buttons=${names.join(' | ')} | modal=${cut(clean((await page.locator('.ant-modal:visible').allInnerTexts()).join(' ')), 200) || '(none)'}`);
+      };
+
+      const eye = first.locator('button:has(svg[data-icon*="eye"])');
+      if (await eye.count()) {
+        await eye.click();
+        await page.waitForTimeout(1000);
+        await formState('after the eye icon');
+        await impersonateAndOpenOfficerTab();
+      }
+      const pencil = mine.locator('tbody tr.ant-table-row').first().locator('button:has(svg[data-icon*="pen"], svg[data-icon*="edit"])');
+      if (await pencil.count()) {
+        await pencil.click();
+        await page.waitForTimeout(1000);
+        await formState('after the pencil icon');
+        await impersonateAndOpenOfficerTab();
+      }
+      const trash = mine.locator('tbody tr.ant-table-row').first().locator('button:has(svg[data-icon*="trash"])');
+      if (await trash.count()) {
+        await trash.click();
+        const popover = page.locator('.ant-popover:not(.ant-popover-hidden)');
+        await expect(popover).toBeVisible();
+        console.log(`[delete] popover: "${clean(await popover.innerText())}" | buttons=${(await popover.getByRole('button').allInnerTexts()).map(clean).join(' | ')}`);
+        await popover.getByRole('button', { name: 'Cancel', exact: true }).click();
+        await impersonateAndOpenOfficerTab();
+      }
+
+      // Pick the already-reviewed officer in the form: is there an "already exists" prompt?
+      const officerSelect = form.locator('.ant-form-item').filter({ has: page.locator('label[for="OfficerEmpNo"]') }).locator('.ant-select').first();
+      await officerSelect.click();
+      await page.keyboard.type(officer.slice(0, 5), { delay: 40 });
+      await dropdownOptions(page).filter({ hasText: officer }).first().click();
+      await page.waitForTimeout(1500);
+      await formState('after picking a reviewed officer in the dropdown');
+      console.log(`[prompt] text with "already": ${(await page.getByText(/already/i).allInnerTexts()).map(clean).join(' | ') || '(none)'} | Yes visible=${await page.getByRole('button', { name: 'Yes', exact: true }).isVisible()} | No visible=${await page.getByRole('button', { name: 'No', exact: true }).isVisible()}`);
     });
   } finally {
     await step('99. STOP impersonating (always runs)', async () => {
