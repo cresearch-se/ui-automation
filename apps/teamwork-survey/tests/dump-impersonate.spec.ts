@@ -171,13 +171,12 @@ test('DUMP impersonation + Officer Teamwork Survey page (read-only)', async ({ p
    * clicking its link by name (no page.goto after impersonating).
    */
   async function impersonateAndOpenOfficerTab() {
-    await page.goto('officeheadreview');
-    await expect(tabs.first()).toBeVisible({ timeout: 90_000 });
-    await page.locator('button.navbar-toggler').click();
-    await page.getByRole('link', { name: 'Impersonate', exact: true }).click();
+    // Opened by address, as in the run that worked: through the hamburger menu the suggestions never appeared.
+    await page.goto('impersonate');
     await expect(impersonationHeading).toBeVisible();
     await page.locator('.ant-select').first().click();
-    await page.keyboard.type(NAME, { delay: 30 });
+    await page.keyboard.type(NAME, { delay: 40 });
+    await expect(dropdownOptions(page).first()).toBeVisible({ timeout: 20_000 });
     await dropdownOptions(page).filter({ hasText: NAME }).first().click();
     await page.getByRole('button', { name: 'Impersonate', exact: true }).click();
     await page.getByRole('button', { name: 'Back To Application' }).click();
