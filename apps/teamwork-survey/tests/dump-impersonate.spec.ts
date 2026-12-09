@@ -8,7 +8,8 @@
 
 import { test, expect, type Page, type Locator } from '@playwright/test';
 
-const NAME = 'Marcus, David';
+// Who to impersonate; set IMPERSONATE_NAME="Guha, Rahul" (PowerShell: $env:IMPERSONATE_NAME = "Guha, Rahul") for someone else.
+const NAME = process.env.IMPERSONATE_NAME ?? 'Marcus, David';
 
 const clean = (s: string | null | undefined) => (s ?? '').replace(/\s+/g, ' ').trim();
 const cut = (s: string, n = 300) => (s.length > n ? `${s.slice(0, n)}…` : s);
