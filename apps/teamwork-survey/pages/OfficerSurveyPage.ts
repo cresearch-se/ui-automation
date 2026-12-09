@@ -279,11 +279,9 @@ export class OfficerSurveyPage extends ReviewTabPage {
     await expect(this.viewModal).toBeVisible();
   }
 
+  /** Click the pop-up's "Close" button (the footer one: the × in the corner is also named Close, so take the last). */
   async closeView() {
-    await this.page.keyboard.press('Escape');
-    await this.viewModal.waitFor({ state: 'hidden', timeout: 3_000 }).catch(async () => {
-      await this.page.locator('.ant-modal-close').first().click();
-    });
+    await this.viewModal.getByRole('button', { name: 'Close', exact: true }).last().click();
     await expect(this.viewModal).toBeHidden();
   }
 

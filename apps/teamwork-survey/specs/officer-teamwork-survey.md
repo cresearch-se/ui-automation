@@ -45,7 +45,8 @@ Required-only submit (toast, ratings in the right columns, Anonymous Yes, blank 
 N/A in every question, checked in the table and in the eye pop-up · all three answers (pop-up + edit view) · Anonymous unticked → No ·
 submit through the "+" with Anonymous Yes and No (row values, pop-up, "+" turns into a pencil) · toast × and auto-dismiss · edit by
 the table pencil (locked period/officer, change ratings/answers/Anonymous, same survey updated, row count unchanged) · change one
-rating only · Cancel (pencil and prompt routes) · edit by the list pencil · duplicate prompt shown / absent / No / Yes · delete
+rating only · Cancel (pencil and prompt routes) · edit by the list pencil ("Edit Review" tooltip): changes + Submit update the same survey,
+changes + Cancel are not applied (table and pop-up unchanged) · duplicate prompt shown / absent / No / Yes · delete
 Cancel keeps; OK removes, toast, "+" returns, officer reviewable again · past-period rows have no Edit/Delete · page size 30.
 
 ## 4. Sorting and filters of My Submissions

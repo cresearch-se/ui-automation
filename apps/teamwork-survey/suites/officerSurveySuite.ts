@@ -26,6 +26,7 @@ import {
   BANNER_LINK_TEXT,
   FILTERABLE_COLUMN_COUNT,
   LIST_HEADERS,
+  OTHER_COMMENTS,
   MESSAGES,
   OFFICER_NAME_FORMAT,
   RATING_OPTIONS,
@@ -98,16 +99,25 @@ export function defineOfficerSurveyTests(view: SurveyView) {
     await expect(reviews.cell(row, OFFICER_COLUMN.date)).toHaveText(new RegExp(`^(${submittedDateCandidates().join('|')})$`));
   }
 
-  /** The eye icon's read-only pop-up shows the officer, the period, every rating next to its question, and the answers. */
-  async function expectViewModal(reviews: OfficerSurveyPage, row: Locator, person: Person, ratings: string[], comments: string) {
+  /**
+   * The eye icon's read-only pop-up ("Officer Teamwork Survey", Close button): each label with its value (period, officer,
+   * the five questions with their ratings, Anonymous Feedback) and the three answers under their questions.
+   * innerText is whitespace-normalised, so a label and its value read "Label : value".
+   */
+  async function expectViewModal(reviews: OfficerSurveyPage, row: Locator, person: Person, ratings: string[], comments: string, anonymous = true) {
     await reviews.openView(row);
     const text = normalize(await reviews.viewModal.innerText());
-    expect(text).toContain(person.name);
-    expect(text).toContain(view.period());
+    expect(text).toContain(TAB_NAME);
+    expect(text).toContain(`Review Period : ${view.period()}`);
+    expect(text).toContain(`Officer Name : ${person.name}`);
     for (const [i, question] of view.questions.entries()) {
       expect(text, `question ${i + 1}`).toContain(`${question} : ${ratings[i]}`);
     }
-    for (const answer of reviews.answersFor(comments)) expect(text).toContain(normalize(answer));
+    const [first, second, other] = reviews.answersFor(comments);
+    expect(text, 'first answer under its question').toContain(`${view.answerQuestions[0]} ${normalize(first)}`);
+    expect(text, 'second answer under its question').toContain(`${view.answerQuestions[1]} ${normalize(second)}`);
+    expect(text, 'other comments').toContain(`${OTHER_COMMENTS} : ${normalize(other)}`);
+    expect(text, 'anonymous').toContain(`Anonymous Feedback : ${anonymous ? 'Yes' : 'No'}`);
     await reviews.closeView();
   }
 
@@ -428,7 +438,7 @@ export function defineOfficerSurveyTests(view: SurveyView) {
         const row = reviews.rowFor(person.name);
         await expect(row).toHaveCount(1);
         await expectRowValues(reviews, row, person, reviews.ratings, anonymous);
-        await expectViewModal(reviews, row, person, reviews.ratings, comments);
+        await expectViewModal(reviews, row, person, reviews.ratings, comments, anonymous);
         await expect(reviews.listIcon(person.name)).toHaveAttribute('data-icon', 'pen-to-square'); // surveyed: pencil instead of "+"
       });
     }
@@ -468,7 +478,7 @@ export function defineOfficerSurveyTests(view: SurveyView) {
       await expectRowValues(reviews, row, person, edited, false);
       await expect(reviews.rows).toHaveCount(before); // updated in place, no second survey
       await expectBlankForm(reviews, { anonymous: false });
-      await expectViewModal(reviews, row, person, edited, stamped(tag, STAGE.editedViaIcon));
+      await expectViewModal(reviews, row, person, edited, stamped(tag, STAGE.editedViaIcon), false);
     });
 
     test('changing only one rating of an existing survey is saved; the other ratings and the answers stay', async ({ reviews, tag }) => {
@@ -501,17 +511,48 @@ export function defineOfficerSurveyTests(view: SurveyView) {
     });
 
     // --- edit via the pencil in the officers list ------------------------------------------------------------
-    test('the pencil in the officers list loads the same survey for editing, and Cancel leaves it unchanged', async ({ reviews, tag }) => {
+    test('the pencil in the officers list ("Edit Review") loads the survey; changed ratings, answers and Anonymous save into the same survey', async ({ reviews, tag }) => {
       const [person] = await reviews.randomOfficers(1, 'list');
       reviews.ratings = ratingPattern(2);
       const row = await reviews.createReview(person, tag);
+      const before = await reviews.rows.count();
       await expect(reviews.listIcon(person.name)).toHaveAttribute('data-icon', 'pen-to-square');
+
+      await reviews.listButton(person.name).hover();
+      await expect(reviews.page.locator('.ant-tooltip:not(.ant-tooltip-hidden)')).toContainText('Edit Review');
 
       await reviews.listButton(person.name).click();
       await expect(reviews.cancelButton).toBeVisible();
       await expectEditMode(reviews, person, ratingPattern(2), stamped(tag, STAGE.created), true);
+
+      const edited = ratingPattern(5);
+      for (const [i, rating] of edited.entries()) await reviews.selectRating(i + 1, rating);
+      await reviews.setAnonymous(false);
+      await reviews.setAnswers(stamped(tag, STAGE.editedViaIcon));
+      await reviews.submit();
+
+      await expectSubmittedToast(reviews);
+      await expectRowValues(reviews, row, person, edited, false);
+      await expect(reviews.rows).toHaveCount(before); // the same survey updated, no second one
+      await expectViewModal(reviews, row, person, edited, stamped(tag, STAGE.editedViaIcon), false);
+      await expect(reviews.listIcon(person.name)).toHaveAttribute('data-icon', 'pen-to-square');
+    });
+
+    test('the pencil in the officers list: changes made and then Cancel are not applied', async ({ reviews, tag }) => {
+      const [person] = await reviews.randomOfficers(1, 'list');
+      reviews.ratings = ratingPattern(2);
+      const row = await reviews.createReview(person, tag);
+
+      await reviews.listButton(person.name).click();
+      await expect(reviews.cancelButton).toBeVisible();
+      for (const [i, rating] of ratingPattern(5).entries()) await reviews.selectRating(i + 1, rating);
+      await reviews.setAnonymous(false);
+      await reviews.setAnswers(stamped(tag, STAGE.cancelledEdit));
       await reviews.cancelEdit();
-      await expectRowValues(reviews, row, person, ratingPattern(2), true);
+
+      await expectBlankForm(reviews); // Cancel returns to the blank "new survey" form
+      await expectRowValues(reviews, row, person, ratingPattern(2), true); // table unchanged
+      await expectViewModal(reviews, row, person, ratingPattern(2), stamped(tag, STAGE.created)); // answers unchanged too
     });
 
     // --- edit via the "review already exists" prompt -----------------------------------------------------------
