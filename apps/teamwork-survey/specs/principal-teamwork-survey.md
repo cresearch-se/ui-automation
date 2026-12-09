@@ -3,8 +3,11 @@
 App knowledge: `app-notes.md` → "Principal Teamwork Survey". Tests: `tests/principal-survey.spec.ts`.
 Same flows as tabs 1-2 (`office-head-reviews.md`, `practice-head-reviews.md`); only what differs is listed here.
 
-## Status (2026-11-05)
-Written from a live dump; not yet run. Toast wording is an assumption until the first run prints it.
+## Status (2026-12-09)
+Written from a live dump and verified on staging: page basics 18/18, flows 26 passed + 1 self-skip (past-period rows),
+extra checks 8/8, full cycle 5/5. Toasts: `Survey has been successfully submitted.` / `... deleted.`; Rating sorts numerically.
+Known quirk: the dropdown shows a middle initial the table drops ("Hegde, Shridhar G."), so a random pick of such a principal
+fails the name check (left as is).
 
 ## Conventions
 - The tab is found by **name** ("Principal Teamwork Survey"), never by position (4th or 5th depending on the login).
@@ -39,6 +42,12 @@ filter · page size `30 / page`.
 ## 3. Full cycle for 5 random principals
 Per principal, with a different rating each step: submit → edit via icon → edit via duplicate prompt (Yes) → delete.
 
+## 4. Extra checks
+Saved survey survives reload and a visit to another tab (date is today, MM/DD/YYYY) · unsaved filled form is gone after leaving
+the tab · spaces-only answer (either question) counts as empty · HTML / quotes / `<script>` saved and shown as plain text, no
+dialog · answer of exactly 2000 characters saved in full · typing past 2000 is cut off at 2000 (only that part saved) · survey
+is absent from the Office Head and Practice Head tables · opening `/principalteamworksurvey` directly works.
+
 ## Open questions
-- Toast wording for add / update / delete (verified by the first run).
-- Does the Rating column sort numerically (10 after 9)? The test assumes yes; a failure would show string sorting.
+- Is the silent 2000-character cut-off intended (no message shown)? For the app owners.
+- Middle initial shown in the dropdown but not in the table (see Status).

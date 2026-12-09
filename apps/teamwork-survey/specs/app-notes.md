@@ -378,8 +378,16 @@ logged in); the app opens on the first tab, so tests land there first. Same shel
 - **Edit view:** Review Period and Principal Name disabled; Rating, both editors editable; Submit + Cancel.
 - **Delete popover:** title `Delete Survey for the officer: <Last, First>`, text `Do you want to proceed to delete the survey
   ?`, buttons Cancel / OK (says "survey", tabs 1-2 say "review").
-- ❓ **Toast wording is still unverified** (assumed `Survey has been successfully submitted.` / `... deleted.`). The first run
-  prints the real texts as `[save]   toast: "..."` / `[cleanup]   toast: "..."` in the run log.
+- ✅ **Toast wording (verified by run, 2026-11-05):** `Survey has been successfully submitted.` (add and update) /
+  `Survey has been successfully deleted.` The Rating column sorts numerically.
+- ✅ **Answer limit (found by run, 2026-12-09):** each answer editor stops accepting text at **2000 characters** (spaces not
+  counted); extra typing is silently cut off and only the first 2000 are saved. No error message is shown. ❓ Whether that is
+  intended is for the app owners.
+- ⚠️ **Name quirk:** the Principal Name dropdown can show a middle initial ("Hegde, Shridhar G.") that the table drops
+  ("Hegde, Shridhar"). Tests that pick such a principal at random fail the name check; known, left as is for now.
+- ✅ **Whitespace-only answers** count as empty ("Comments are required."); HTML / quotes / `<script>` in answers are saved
+  and shown as plain text; saved surveys survive reload and tab switches; they do not appear in the Office Head / Practice Head
+  tables; opening `/principalteamworksurvey` directly works; an unsaved filled form is not kept when leaving the tab.
 - Shared page-object changes made for this tab: `Person` (office optional), `currentPeriod` hook, `fillForm` overridable,
   save/delete wait for ANY toast (and log its text) so a new tab's wording never costs a 30s wait.
 
@@ -496,6 +504,7 @@ and/or opportunities for growth."*; status bar `Chars: 0` / `Words: 0`; hidden `
 
 ## Change log
 - 2026-11-05 — Principal Teamwork Survey explored by live dump; notes above, tests `principal-survey.spec.ts` written (branch principal-teamwork-survey-ui-tests).
+- 2026-12-09 — Principal tab verified on staging: basics 18/18, flows 26 + 1 self-skip, extra checks 8/8 (incl. 2000-character answer limit), full cycle 5/5.
 - 2026-11-05 — Tab 2 (Practice Head Reviews) explored by live dump; notes above, tests `pa-head-reviews.spec.ts` written.
 - 2026-11-04 — First fully green run of tab 1 (42 passed). Recorded: cleanup root cause (table loads
   asynchronously), server-clock dates, delete API, stage-labelled comments, verified behaviours, run routine.
