@@ -89,6 +89,15 @@ function watchNetwork(page: Page) {
 
 const dropdownOptions = (page: Page) => page.locator('.ant-select-dropdown:not(.ant-select-dropdown-hidden) .ant-select-item-option');
 
+/**
+ * Close an open dropdown by clicking something harmless. NOT the page corner: on this app (2, 2) lands on the hamburger
+ * button and opens the side menu, whose backdrop then blocks the next click.
+ */
+async function clickAway(page: Page) {
+  const harmless = page.locator('.ant-alert, .pageHeader, form.ant-form').first();
+  await harmless.click({ position: { x: 4, y: 4 } });
+}
+
 /** Every option of an antd Select (virtual list: scroll and collect), then close it by clicking away. */
 async function readSelect(page: Page, select: Locator, maxPages = 60): Promise<string[]> {
   await select.click();
@@ -112,7 +121,7 @@ async function readSelect(page: Page, select: Locator, maxPages = 60): Promise<s
     });
     if (!moved) break;
   }
-  await page.mouse.click(2, 2);
+  await clickAway(page);
   await expect(dropdownOptions(page)).toHaveCount(0);
   return collected;
 }
@@ -144,7 +153,7 @@ async function chooseFromSelect(page: Page, select: Locator, text: string, maxPa
     });
     if (!moved) break;
   }
-  await page.mouse.click(2, 2);
+  await clickAway(page);
   return false;
 }
 
@@ -207,22 +216,33 @@ test('DUMP impersonation + Officer Teamwork Survey page (read-only)', async ({ p
       console.log(`[html] ${cut(html, 3000)}`);
     });
 
-    await step('3. the name dropdown: how many names, what do they look like, is Marcus, David there?', async () => {
+    await step('3. the name box is a type-ahead (min 3 characters): what do 3 letters and the full name suggest?', async () => {
       await page.goto('impersonate');
       await expect(impersonationHeading).toBeVisible();
-      const select = page.locator('.ant-select').first(); // the visible box, not its hidden search input
-      const searchable = await select.locator('input').first().evaluate((el: HTMLInputElement) => !el.readOnly);
-      const options = await readSelect(page, select, 800);
-      console.log(`[names] searchable=${searchable} | ${options.length} options | first 12: ${options.slice(0, 12).join(' | ')}`);
-      console.log(`[names] contains "${NAME}": ${options.includes(NAME)} | similar: ${options.filter((o) => /marcus/i.test(o)).join(' | ')}`);
+      const select = page.locator('.ant-select').first();
+      await select.click();
+      await page.keyboard.type('Mar', { delay: 60 });
+      await expect(dropdownOptions(page).first()).toBeVisible();
+      const few = (await dropdownOptions(page).allInnerTexts()).map(clean);
+      console.log(`[names] after "Mar": ${few.length} suggestions: ${cut(few.slice(0, 15).join(' | '), 500)}`);
+      await page.keyboard.type('cus, David', { delay: 60 });
+      await page.waitForTimeout(1500);
+      const full = (await dropdownOptions(page).allInnerTexts()).map(clean);
+      console.log(`[names] after "${NAME}": ${full.length} suggestions: ${cut(full.join(' | '), 500)}`);
     });
 
     await step('4. choose the name, click Impersonate, watch the calls and storage', async () => {
       await page.goto('impersonate');
       await expect(impersonationHeading).toBeVisible();
       const select = page.locator('.ant-select').first();
-      const picked = await chooseFromSelect(page, select, NAME, 800);
-      console.log(`[names] picked "${NAME}": ${picked} | box now shows "${clean(await select.locator('.ant-select-selection-item').innerText().catch(() => '(nothing)'))}"`);
+      await select.click();
+      await page.keyboard.type(NAME, { delay: 40 });
+      await expect(dropdownOptions(page).first()).toBeVisible({ timeout: 20_000 });
+      const shown = (await dropdownOptions(page).allInnerTexts()).map(clean);
+      const index = shown.indexOf(NAME);
+      console.log(`[names] suggestions: ${cut(shown.join(' | '), 400)} | exact match at ${index}`);
+      await dropdownOptions(page).nth(Math.max(index, 0)).click();
+      console.log(`[names] box now shows "${clean(await select.locator('.ant-select-selection-item').innerText().catch(() => '(nothing)'))}" | Impersonate enabled: ${await page.getByRole('button', { name: 'Impersonate', exact: true }).isEnabled()}`);
       await storageInfo(page, 'before Impersonate click');
       const stopWatching = watchNetwork(page);
       await page.getByRole('button', { name: 'Impersonate', exact: true }).click();
@@ -319,8 +339,7 @@ test('DUMP impersonation + Officer Teamwork Survey page (read-only)', async ({ p
       for (let t = 0; t < (await tables.count()); t++) {
         const triggers = tables.nth(t).locator('thead th .ant-table-filter-trigger');
         for (let f = 0; f < (await triggers.count()); f++) {
-          const th = tables.nth(t).locator('thead th').filter({ has: triggers.nth(f) });
-          const header = clean(await th.first().innerText());
+          const header = clean(await triggers.nth(f).locator('xpath=ancestor::th[1]').innerText());
           await triggers.nth(f).click();
           const popup = page.locator('.ant-table-filter-dropdown:visible');
           await expect(popup).toBeVisible();
@@ -328,7 +347,7 @@ test('DUMP impersonation + Officer Teamwork Survey page (read-only)', async ({ p
           const search = await popup.locator('input').first().getAttribute('placeholder').catch(() => null);
           const buttons = (await popup.getByRole('button').allInnerTexts()).map(clean);
           console.log(`[filter] table ${t + 1} "${header}": search placeholder=${search} | buttons=${buttons.join('/')} | ${options.length} options: ${cut(options.slice(0, 8).join(' | '), 300)}`);
-          await page.mouse.click(2, 2);
+          await clickAway(page);
           await expect(popup).toBeHidden();
         }
       }
