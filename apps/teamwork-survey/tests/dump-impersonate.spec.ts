@@ -1,0 +1,362 @@
+// THROWAWAY dump (delete after use): learns how Impersonation works and what the Officer Teamwork Survey page looks like
+// while impersonating. It saves NOTHING: the only state it changes is "impersonating Marcus, David", and the last step
+// always stops that again.
+//
+// Run:  npx playwright test dump-impersonate --project=teamwork-survey --workers=1 --reporter=list 2>&1 | Tee-Object dump-impersonate.md
+//
+// Every step has its own try/catch, so one failing step does not stop the rest; read the "!! step failed" lines.
+
+import { test, expect, type Page, type Locator } from '@playwright/test';
+
+const NAME = 'Marcus, David';
+
+const clean = (s: string | null | undefined) => (s ?? '').replace(/\s+/g, ' ').trim();
+const cut = (s: string, n = 300) => (s.length > n ? `${s.slice(0, n)}…` : s);
+
+async function step(title: string, body: () => Promise<void>) {
+  console.log(`\n===== ${title} =====`);
+  try {
+    await body();
+  } catch (error) {
+    console.log(`!! step failed: ${cut(String(error), 700)}`);
+  }
+}
+
+/** "Impersonated as: Marcus, David" shown in the header, or "(not impersonating)". */
+async function headerInfo(page: Page, label: string) {
+  const body = await page.locator('body').innerText();
+  const match = body.match(/Impersonated as:?\s*([^\n]+)/i);
+  const navbar = (await page.locator('.navbar-text').allInnerTexts()).map(clean);
+  console.log(`[header] ${label}: url=${page.url()} | impersonated as: ${match ? clean(match[1]) : '(not impersonating)'} | navbar-text=${JSON.stringify(navbar)}`);
+}
+
+async function tabInfo(page: Page, label: string) {
+  const rows: string[] = [];
+  for (const link of await page.locator('#navTabs a.nav-link').all()) {
+    const active = ((await link.getAttribute('class')) ?? '').includes('active') ? ' (active)' : '';
+    rows.push(`${clean(await link.innerText())} -> ${await link.getAttribute('href')}${active}`);
+  }
+  console.log(`[tabs] ${label}: ${rows.join(' | ') || 'none'}`);
+}
+
+/** Names and sizes only (never values), plus whether a value contains the impersonated name. */
+async function storageInfo(page: Page, label: string) {
+  const has = (v: string) => {
+    try {
+      return /marcus/i.test(decodeURIComponent(v));
+    } catch {
+      return /marcus/i.test(v);
+    }
+  };
+  const cookies = await page.context().cookies();
+  console.log(
+    `[storage] ${label} cookies: ` +
+      (cookies
+        .map((c) => `${c.name}(len ${c.value.length}${has(c.value) ? ', has name' : ''}${c.httpOnly ? ', httpOnly' : ''}${c.expires === -1 ? ', session' : ''})`)
+        .join(' ; ') || 'none'),
+  );
+  for (const kind of ['localStorage', 'sessionStorage'] as const) {
+    const items = await page.evaluate(
+      (k) => Object.entries((window as any)[k]).map(([key, v]) => ({ key, len: String(v).length, name: /marcus/i.test(String(v)) })),
+      kind,
+    );
+    console.log(`[storage] ${label} ${kind}: ${items.map((i) => `${i.key}(len ${i.len}${i.name ? ', has name' : ''})`).join(' ; ') || 'none'}`);
+  }
+}
+
+/** Print the app's API calls made until the returned function is awaited. */
+function watchNetwork(page: Page) {
+  const lines: Promise<string>[] = [];
+  const onResponse = (response: import('@playwright/test').Response) => {
+    const request = response.request();
+    if (!['xhr', 'fetch'].includes(request.resourceType())) return;
+    lines.push(
+      (async () => {
+        const body =
+          request.method() === 'GET'
+            ? ''
+            : ` body=${cut(request.postData() ?? '', 200)} -> ${cut(await response.text().catch(() => '(unavailable)'), 200)}`;
+        return `${request.method()} ${response.url()} -> ${response.status()}${body}`;
+      })(),
+    );
+  };
+  page.on('response', onResponse);
+  return async () => {
+    page.off('response', onResponse);
+    for (const line of await Promise.all(lines)) console.log(`[net] ${line}`);
+  };
+}
+
+const dropdownOptions = (page: Page) => page.locator('.ant-select-dropdown:not(.ant-select-dropdown-hidden) .ant-select-item-option');
+
+/** Every option of an antd Select (virtual list: scroll and collect), then close it by clicking away. */
+async function readSelect(page: Page, select: Locator): Promise<string[]> {
+  await select.click();
+  await expect(dropdownOptions(page).first()).toBeVisible();
+  const holder = page.locator('.ant-select-dropdown:not(.ant-select-dropdown-hidden) .rc-virtual-list-holder');
+  if (await holder.count()) {
+    await holder.evaluate(async (el) => {
+      el.scrollTop = 0;
+      await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    });
+  }
+  const collected: string[] = [];
+  for (let i = 0; i < 60; i++) {
+    for (const text of (await dropdownOptions(page).allInnerTexts()).map(clean)) if (!collected.includes(text)) collected.push(text);
+    if (!(await holder.count())) break;
+    const moved = await holder.evaluate(async (el) => {
+      const before = el.scrollTop;
+      el.scrollTop += el.clientHeight - 10;
+      await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+      return el.scrollTop > before;
+    });
+    if (!moved) break;
+  }
+  await page.mouse.click(2, 2);
+  await expect(dropdownOptions(page)).toHaveCount(0);
+  return collected;
+}
+
+test('DUMP impersonation + Officer Teamwork Survey page (read-only)', async ({ page, browser }, testInfo) => {
+  test.setTimeout(420_000);
+  const use = testInfo.project.use as { baseURL?: string; httpCredentials?: { username: string; password: string } };
+  const tabs = page.locator('#navTabs a.nav-link');
+  const impersonationHeading = page.getByText('Impersonation', { exact: true }).first();
+  const submit = page.getByRole('button', { name: 'Submit', exact: true });
+
+  /** The way a user gets there: open the app, click the tab by name. */
+  async function openOfficerTab() {
+    await page.goto('officeheadreview');
+    await expect(tabs.first()).toBeVisible({ timeout: 90_000 });
+    await tabs.filter({ hasText: 'Officer Teamwork Survey' }).click();
+    await expect(page).toHaveURL(/officerteamworksurvey$/);
+    await expect(submit).toBeVisible({ timeout: 90_000 });
+    await page.waitForLoadState('networkidle', { timeout: 15_000 }).catch(() => {});
+  }
+
+  try {
+    await step('0. before impersonating', async () => {
+      await page.goto('officeheadreview');
+      await expect(tabs.first()).toBeVisible({ timeout: 90_000 });
+      await headerInfo(page, 'start');
+      await tabInfo(page, 'start');
+      await storageInfo(page, 'start');
+    });
+
+    await step('1. the Impersonate page through the hamburger menu', async () => {
+      await page.locator('button.navbar-toggler').click();
+      await page.getByRole('link', { name: 'Impersonate', exact: true }).click();
+      await expect(impersonationHeading).toBeVisible();
+      console.log(`[menu] url after clicking Impersonate: ${page.url()}`);
+    });
+
+    await step('2. the Impersonate page through the direct link /impersonatelink', async () => {
+      await page.goto('impersonatelink');
+      await expect(impersonationHeading).toBeVisible();
+      console.log(`[page] url=${page.url()}`);
+      console.log(`[page] text: ${cut(clean(await page.locator('body').innerText()), 600)}`);
+      for (const input of await page.locator('input').all()) {
+        const attrs = await input.evaluate((el: HTMLInputElement) => ({
+          type: el.type, id: el.id, name: el.name, placeholder: el.placeholder, value: el.value, cls: el.className,
+          readOnly: el.readOnly, disabled: el.disabled, role: el.getAttribute('role'), visible: !!el.offsetParent,
+        }));
+        console.log(`[input] ${JSON.stringify(attrs)}`);
+      }
+      for (const button of await page.getByRole('button').all()) {
+        console.log(`[button] "${clean(await button.innerText())}" disabled=${await button.isDisabled()}`);
+      }
+      const html = await page.locator('input:visible').first().evaluate((el) => (el.closest('form') ?? el.parentElement?.parentElement?.parentElement)?.outerHTML ?? '');
+      console.log(`[html] ${cut(html, 3000)}`);
+    });
+
+    await step('3. typing a few letters: are there suggestions?', async () => {
+      const input = page.locator('input:visible').first();
+      await input.click();
+      await page.keyboard.type('Marc', { delay: 60 });
+      await page.waitForTimeout(1200);
+      for (const css of ['.ant-select-dropdown .ant-select-item-option', '[role="option"]', '.dropdown-menu .dropdown-item', '.ant-select-dropdown li', 'datalist option', '.ant-auto-complete']) {
+        const count = await page.locator(css).count();
+        if (count) console.log(`[typing] ${css}: ${count} → ${cut((await page.locator(css).allInnerTexts()).map(clean).join(' | '), 400)}`);
+      }
+      console.log(`[typing] input value now: "${await input.inputValue()}"`);
+    });
+
+    await step('4. type the full name, click Impersonate, watch the calls and storage', async () => {
+      const input = page.locator('input:visible').first();
+      await input.fill(NAME);
+      await page.waitForTimeout(800);
+      const suggestion = page.locator('[role="option"]:visible, .ant-select-item-option:visible, .dropdown-item:visible').filter({ hasText: NAME }).first();
+      if (await suggestion.count()) {
+        console.log('[typing] a suggestion matches the full name: clicking it');
+        await suggestion.click();
+      }
+      console.log(`[typing] input value: "${await input.inputValue()}"`);
+      await storageInfo(page, 'before Impersonate click');
+      const stopWatching = watchNetwork(page);
+      await page.getByRole('button', { name: 'Impersonate', exact: true }).click();
+      await page.getByRole('button', { name: 'Stop Impersonate' }).waitFor({ timeout: 20_000 }).catch(() => console.log('"Stop Impersonate" did not appear within 20s'));
+      await stopWatching();
+      console.log(`[page] text after: ${cut(clean(await page.locator('body').innerText()), 500)}`);
+      for (const button of await page.getByRole('button').all()) console.log(`[button] "${clean(await button.innerText())}"`);
+      await headerInfo(page, 'after Impersonate click');
+      await storageInfo(page, 'after Impersonate click');
+    });
+
+    await step('5. Back To Application', async () => {
+      const stopWatching = watchNetwork(page);
+      await page.getByRole('button', { name: 'Back To Application' }).click();
+      await expect(tabs.first()).toBeVisible({ timeout: 60_000 });
+      await page.waitForLoadState('networkidle', { timeout: 15_000 }).catch(() => {});
+      await stopWatching();
+      await headerInfo(page, 'after Back To Application');
+      await tabInfo(page, 'while impersonating');
+    });
+
+    await step('6. Officer Teamwork Survey: banner and form structure', async () => {
+      await openOfficerTab();
+      await headerInfo(page, 'officer tab');
+      const alerts = page.locator('.ant-alert');
+      console.log(`[banner] .ant-alert count=${await alerts.count()}`);
+      for (const alert of await alerts.all()) {
+        console.log(`[banner] class="${await alert.getAttribute('class')}" text="${clean(await alert.innerText())}"`);
+        for (const link of await alert.getByRole('link').all()) {
+          console.log(`[banner] link "${clean(await link.innerText())}" href=${await link.getAttribute('href')} target=${await link.getAttribute('target')}`);
+        }
+      }
+      const items = page.locator('form.ant-form .ant-form-item');
+      for (let i = 0; i < (await items.count()); i++) {
+        const item = items.nth(i);
+        const label = clean(await item.locator('label').first().innerText().catch(() => '(no label)'));
+        const kinds = [
+          (await item.locator('.ant-select').count()) ? 'select' : '',
+          (await item.locator('.jodit-wysiwyg').count()) ? 'editor' : '',
+          (await item.locator('.ant-checkbox-input').count()) ? `checkbox(checked=${await item.locator('.ant-checkbox-input').first().isChecked()})` : '',
+          (await item.locator('button').count()) ? 'buttons' : '',
+        ].filter(Boolean).join('+');
+        const required = (await item.locator('.ant-form-item-required').count()) ? 'REQUIRED' : 'optional';
+        const labelFor = await item.locator('label').first().getAttribute('for').catch(() => null);
+        console.log(`[field ${i + 1}] "${label}" | ${required} | ${kinds} | label for=${labelFor}`);
+      }
+      console.log(`[editors] ${await page.locator('.jodit-wysiwyg').count()} editors; counters: ${(await page.locator('.jodit-status-bar').allInnerTexts()).map(clean).join(' | ')}`);
+      console.log(`[buttons] ${(await page.locator('form.ant-form').getByRole('button').allInnerTexts()).map(clean).join(' | ')}`);
+    });
+
+    await step('7. every dropdown in the form: all options in the order shown', async () => {
+      await openOfficerTab();
+      const items = page.locator('form.ant-form .ant-form-item').filter({ has: page.locator('.ant-select') });
+      for (let i = 0; i < (await items.count()); i++) {
+        const item = items.nth(i);
+        const label = clean(await item.locator('label').first().innerText().catch(() => '(no label)'));
+        const select = item.locator('.ant-select').first();
+        const disabled = ((await select.getAttribute('class')) ?? '').includes('ant-select-disabled');
+        const chosen = clean(await select.locator('.ant-select-selection-item').innerText().catch(() => '(nothing)'));
+        const options = await readSelect(page, select);
+        const shown = options.length > 25 ? `${options.slice(0, 25).join(' | ')} | … (+${options.length - 25} more)` : options.join(' | ');
+        console.log(`[select ${i + 1}] "${label}" disabled=${disabled} shows="${chosen}" | ${options.length} options: ${shown}`);
+      }
+    });
+
+    await step('8. the tables: headers, sort arrows, filter funnels, rows, row icons', async () => {
+      await openOfficerTab();
+      const tables = page.locator('.ant-table');
+      console.log(`[tables] .ant-table count=${await tables.count()}, <table> count=${await page.locator('table').count()}`);
+      for (let t = 0; t < (await tables.count()); t++) {
+        const table = tables.nth(t);
+        console.log(`--- table ${t + 1} ---`);
+        for (const th of await table.locator('thead th').all()) {
+          const sorter = (await th.locator('.ant-table-column-sorter').count()) ? 'sort' : '-';
+          const filter = (await th.locator('.ant-table-filter-trigger').count()) ? 'filter' : '-';
+          const search = (await th.locator('.anticon-search').count()) ? 'search-icon' : '-';
+          console.log(`[header] "${clean(await th.innerText())}" | ${sorter} | ${filter} | ${search}`);
+        }
+        const rows = table.locator('tbody tr.ant-table-row');
+        console.log(`[rows] ${await rows.count()} rows${(await table.locator('tr.ant-table-placeholder').count()) ? ' (placeholder: ' + clean(await table.locator('tr.ant-table-placeholder').innerText()) + ')' : ''}`);
+        for (let r = 0; r < Math.min(3, await rows.count()); r++) {
+          const row = rows.nth(r);
+          console.log(`[row ${r + 1}] ${cut(clean(await row.innerText()), 260)}`);
+          const icons = await row.locator('button').evaluateAll((buttons) => buttons.map((b) => (b.querySelector('svg')?.getAttribute('data-icon') ?? b.textContent ?? '').trim() + '|' + (b.className || '').slice(0, 40)));
+          console.log(`[row ${r + 1}] buttons (icon|class): ${icons.join('  ;  ')}`);
+        }
+      }
+      console.log(`[paging] ${(await page.locator('.ant-pagination .ant-select-selection-item').allInnerTexts()).map(clean).join(' | ')}`);
+    });
+
+    await step('9. column filters: what each funnel offers', async () => {
+      await openOfficerTab();
+      const tables = page.locator('.ant-table');
+      for (let t = 0; t < (await tables.count()); t++) {
+        const triggers = tables.nth(t).locator('thead th .ant-table-filter-trigger');
+        for (let f = 0; f < (await triggers.count()); f++) {
+          const th = tables.nth(t).locator('thead th').filter({ has: triggers.nth(f) });
+          const header = clean(await th.first().innerText());
+          await triggers.nth(f).click();
+          const popup = page.locator('.ant-table-filter-dropdown:visible');
+          await expect(popup).toBeVisible();
+          const options = (await popup.locator('.ant-dropdown-menu-item').allInnerTexts()).map(clean);
+          const search = await popup.locator('input').first().getAttribute('placeholder').catch(() => null);
+          const buttons = (await popup.getByRole('button').allInnerTexts()).map(clean);
+          console.log(`[filter] table ${t + 1} "${header}": search placeholder=${search} | buttons=${buttons.join('/')} | ${options.length} options: ${cut(options.slice(0, 8).join(' | '), 300)}`);
+          await page.mouse.click(2, 2);
+          await expect(popup).toBeHidden();
+        }
+      }
+    });
+
+    await step('10. empty Submit (client-side validation only) and the green "+" on the right-hand list', async () => {
+      await openOfficerTab();
+      await submit.click();
+      await page.waitForTimeout(800);
+      console.log(`[validation] ${(await page.locator('form.ant-form .ant-form-item-explain-error').allInnerTexts()).map(clean).join(' | ') || '(no messages)'}`);
+
+      await openOfficerTab(); // fresh form again
+      const list = page.locator('.ant-table').filter({ hasText: 'Matters' }).first();
+      const first = list.locator('tbody tr.ant-table-row').first();
+      const who = clean(await first.locator('td').first().innerText());
+      console.log(`[plus] first officer on the list: "${who}"`);
+      await first.locator('button').first().click();
+      await page.waitForTimeout(800);
+      const officer = page.locator('form.ant-form .ant-form-item').filter({ has: page.locator('label', { hasText: 'Officer Name' }) }).locator('.ant-select').first();
+      console.log(`[plus] Officer Name now shows "${clean(await officer.locator('.ant-select-selection-item').innerText().catch(() => '(nothing)'))}", disabled=${((await officer.getAttribute('class')) ?? '').includes('ant-select-disabled')}`);
+      console.log(`[plus] form buttons now: ${(await page.locator('form.ant-form').getByRole('button').allInnerTexts()).map(clean).join(' | ')}`);
+    });
+
+    await step('11. does the impersonation survive a reload, a copy of the saved state, a brand-new session?', async () => {
+      await openOfficerTab();
+      await page.reload();
+      await expect(submit).toBeVisible({ timeout: 90_000 });
+      await headerInfo(page, 'after reload');
+
+      const state = await page.context().storageState();
+      const credentials = use.httpCredentials ? { httpCredentials: use.httpCredentials } : {};
+      for (const [label, extra] of [['new context WITH the saved storage state', { storageState: state }], ['new context with NOTHING saved', {}]] as const) {
+        const context = await browser.newContext({ baseURL: use.baseURL, serviceWorkers: 'block', ...credentials, ...extra });
+        try {
+          const other = await context.newPage();
+          await other.goto('officeheadreview');
+          await expect(other.locator('#navTabs a.nav-link').first()).toBeVisible({ timeout: 90_000 });
+          await headerInfo(other, label);
+          await tabInfo(other, label);
+        } finally {
+          await context.close();
+        }
+      }
+    });
+  } finally {
+    await step('99. STOP impersonating (always runs)', async () => {
+      await page.goto('impersonatelink');
+      await expect(impersonationHeading).toBeVisible();
+      const stop = page.getByRole('button', { name: 'Stop Impersonate' });
+      if (await stop.isVisible()) {
+        const stopWatching = watchNetwork(page);
+        await stop.click();
+        await page.getByRole('button', { name: 'Impersonate', exact: true }).waitFor({ timeout: 20_000 }).catch(() => console.log('page did not return to the name form within 20s'));
+        await stopWatching();
+      } else {
+        console.log('(was not impersonating)');
+      }
+      console.log(`[page] text: ${cut(clean(await page.locator('body').innerText()), 400)}`);
+      await headerInfo(page, 'after stopping');
+      await storageInfo(page, 'after stopping');
+    });
+  }
+});
