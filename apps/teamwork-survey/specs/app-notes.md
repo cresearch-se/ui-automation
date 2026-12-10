@@ -394,7 +394,7 @@ logged in); the app opens on the first tab, so tests land there first. Same shel
 ## Officer Teamwork Survey ✅ (live dumps 2026-12-09; reached by impersonation; two views)
 Route `/reviews/officerteamworksurvey` (tab found by NAME). Same functionality in two views with different wording/period:
 **officer view** = impersonating `Marcus, David` (period `January 01, <year> - December 31, <year>`); **principal view** =
-impersonating `Bai, Sally` (period `July 01, <year> - June 30, <year+1>`). The user's own login shows the principal wording but has no
+impersonating `Bai, Sally` (period `January 01 - December 31` of this year as of the first run; an earlier screenshot showed `July 01 - June 30`). The user's own login shows the principal wording but has no
 officers on the list, hence the impersonation.
 - **Impersonation:** `/reviews/impersonate` (NOT `/impersonatelink`): type-ahead (min 3 chars) → pick the name → Impersonate →
   Back To Application. It lives ONLY in the open page: a full page load, reload or new context drops it (nothing in cookies;

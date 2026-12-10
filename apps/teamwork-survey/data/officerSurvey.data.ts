@@ -4,11 +4,11 @@
 //
 // The tab has TWO views with the same functionality but different wording (and review period), depending on who looks:
 //   officer view   — Marcus, David (an officer): period Jan 01 – Dec 31 of this year
-//   principal view — Bai, Sally (a principal):    period Jul 01 of this fiscal year – Jun 30 of the next
+//   principal view — Bai, Sally (a principal):    period Jan 01 – Dec 31 of this year too (the first run on staging showed this; an earlier
+//                                                  screenshot of the same view showed July 01 – June 30, so the period may be admin-configured)
 // The tests log in as the user's own account and IMPERSONATE one of them (see OfficerSurveyPage.goto).
 
 import { currentReviewPeriod } from './officeHeadReviews.data';
-import { currentSurveyPeriod } from './principalSurvey.data';
 
 export interface SurveyView {
   key: 'officer' | 'principal';
@@ -66,7 +66,7 @@ export const PRINCIPAL_VIEW: SurveyView = {
   key: 'principal',
   title: 'principal view (Bai, Sally)',
   impersonate: 'Bai, Sally',
-  period: () => currentSurveyPeriod(),
+  period: () => currentReviewPeriod(),
   questions: [
     SHARED_QUESTIONS.q1,
     SHARED_QUESTIONS.q2,

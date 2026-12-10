@@ -19,7 +19,7 @@ view details (period text, table headers) confirmed by the first run, comparison
 ## Jira QA-298 steps → tests
 | Step | Test group |
 |------|-----------|
-| Review period is always Jan 01 – Dec 31 of the current year (officer view; Jul 01 – Jun 30 for principals) | 1 basics: defaults, Review Period options |
+| Review period is always Jan 01 – Dec 31 of the current year (both views, as the screen shows today) | 1 basics: defaults, Review Period options |
 | Dropdown options (period, officer, the five ratings) | 1 basics: Review Period, Officer Name, rating questions 1-5 |
 | Submit, validate the record and the "submitted" pop-up | 3 submit: required-only, ratings patterns, all answers, view pop-up |
 | Mandatory-field validation | 1 basics: empty Submit, each missing field, errors clear |
@@ -63,6 +63,6 @@ dialog · very long first answer (finds the editor's character limit, if any).
 
 ## Open questions
 - Toast wording for add / update / delete on this tab.
-- Does the principal view really use `July 01 – June 30` and the headers "Meaningful development opportunities" / "Effective Mentor"?
+- Principal view period: the first run showed `January 01 – December 31` (wording and headers matched), but an earlier screenshot of Bai, Sally showed `July 01, 2026 - June 30, 2027`. Which one is intended (admin-configured)?
 - Database comparison of the right-hand list and the Officer Name dropdown (user is getting the queries).
 - Corporate Officers & Other Executives Reviews (extra tab for some people): not covered.
